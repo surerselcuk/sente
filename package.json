@@ -1,6 +1,6 @@
 {
   "name": "senteio",
-  "version": "2.0.121",
+  "version": "2.0.122",
   "description": "Sente",
   "main": "index.js",
   "bin": {

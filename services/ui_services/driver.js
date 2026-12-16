@@ -294,73 +294,60 @@ let buildChrome = async (opt = {}) => {
     }).timeout(senteConfig.defaultTimeout*1000,'[buildChrome] [Timeout] Build chrome driver')
 
 };
+/**
+ * Grid'deki tüm açık oturumları kapatır (yeni oturum açmadan önceki temizlik).
+ * Temizlik en iyi çaba ile yapılır: bir oturum kapatılamazsa ya da süre dolarsa uyarı yazılır, test düşürülmez.
+ * Her oturum önce quit() ile, süre içinde kapanmazsa DELETE /session/<id> ile kapatılır. Grid'deki tüm node'lar dolaşılır.
+ *
+ * @param {string} gridHost
+ * @returns {Promise<boolean>}
+ */
 let killAllSessionsOnGrid = async(gridHost) => {
 
     log(`Clearing all sessions on grid [${gridHost}]`)
- 
+
     await clearQueOnGrid(gridHost).catch(e=>{log.warn('[clearQueOnGrid]'); log.warn(e)});
     await logger.wait_(1);
 
-    return new Promise(async (resolve,reject) => {
+    const stepTimeout = 10 * 1000;   // tek bir istek / oturum kapatma için üst sınır
 
+    const deleteSession = (sessionId) => axios({
+        method: 'delete',
+        timeout: stepTimeout,
+        url: `${gridHost}/session/${sessionId}`,
+        headers: {"X-REGISTRATION-SECRET":""}
+    });
+
+    const killSession = async (sessionId) => {
         try {
-
-            axios({
-                method: 'get',
-                timeout: senteConfig.defaultTimeout * 1000,
-                url: `${gridHost}/status`
-            }, {})
-            .then(async(res) => {
-    
-                if (res.data.value.nodes[0].slots.length > 0) {
-                    
-                    for (let i of res.data.value.nodes[0].slots) {
-
-                        try {
-                        
-                            if(i.session !== null) {                        
-                                let currentDriverForSession = await getDriver(i.session.sessionId,gridHost);
-                                await currentDriverForSession.quit();
-                                await wait_(1);
-                                log(`Session killed on grid(${gridHost}), sessionId: ${i.session.sessionId}`)
-                            } 
-                        
-                        
-                        }
-                        catch (e) {
-                        
-                            axios({
-                                method: 'delete',
-                                timeout: senteConfig.defaultTimeout * 1000,
-                                url: `${gridHost}/session/${i.session.sessionId}`,
-                                headers: {"X-REGISTRATION-SECRET":""}
-                            }, {})
-                            .then(_=>{log(`Session killed on grid(${gridHost}), sessionId: ${i.session.sessionId}`)})
-                            .catch(_=>{log.warn(_,'killAllSessionsOnGrid => delete session')})
-                        
-                        }
-                        
-                        
-    
-    
-                    }
-                    resolve(true);
-                } else resolve(true)
-    
-    
-            })
-            .catch((error) => {log.warn('[killAllSessionsOnGrid]'); log.warn(error); resolve(true); });
+            await Promise.resolve((async () => {
+                const currentDriverForSession = await getDriver(sessionId, gridHost);
+                await currentDriverForSession.quit();
+            })()).timeout(stepTimeout, `quit() ${stepTimeout / 1000} sn içinde tamamlanmadı`);
         }
         catch (e) {
-            log.warn(error); 
-            resolve(true);
+            log.warn(`[killAllSessionsOnGrid] quit() ile kapatılamadı (${e && e.message}), DELETE ile kapatılıyor. sessionId: ${sessionId}`);
+            await deleteSession(sessionId);
         }
+        log(`Session killed on grid(${gridHost}), sessionId: ${sessionId}`);
+    };
 
+    const killAll = async () => {
+        const res = await axios({ method: 'get', timeout: stepTimeout, url: `${gridHost}/status` });
+        const nodes = (res.data && res.data.value && res.data.value.nodes) || [];
+        // Oturumlar paralel kapatılır: birkaç kilitli oturum olsa da toplam süre ~2 x stepTimeout kalır
+        const sessionIds = nodes.flatMap(node => (node.slots || []).filter(slot => slot.session).map(slot => slot.session.sessionId));
+        await Promise.all(sessionIds.map(sessionId => killSession(sessionId)
+            .catch(e => log.warn(`[killAllSessionsOnGrid] Oturum kapatılamadı, sessionId: ${sessionId} (${e && e.message})`))));
+    };
 
-    }).timeout(senteConfig.defaultTimeout * 1000,'[killAllSessionsOnGrid] [Timeout] Kill all sessions on grid')
-
-
-
+    try {
+        await Promise.resolve(killAll()).timeout(senteConfig.defaultTimeout * 1000, '[killAllSessionsOnGrid] [Timeout] Kill all sessions on grid');
+    }
+    catch (e) {
+        log.warn(`[killAllSessionsOnGrid] Grid temizliği tamamlanamadı, devam ediliyor: ${e && e.message}`);
+    }
+    return true;
 
 }
 
