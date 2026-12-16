@@ -38,13 +38,23 @@ module.exports.takeScreenshot                          = require('./services/ui_
 module.exports.click                                   = require('./services/ui_services/click').click,
 module.exports.rightClick                              = require('./services/ui_services/click').rightClick,
 module.exports.doubleClick                             = require('./services/ui_services/click').doubleClick,
+module.exports.hover                                   = require('./services/ui_services/click').hover,
 module.exports.see                                     = require('./services/ui_services/locator').see,
 module.exports.notSee                                  = require('./services/ui_services/locator').notSee,
+module.exports.isVisible                               = require('./services/ui_services/locator').isVisible,
+module.exports.waitUntilHidden                         = require('./services/ui_services/locator').waitUntilHidden,
 module.exports.write                                   = require('./services/ui_services/write').write,
 module.exports.keyboard                                = require('./services/ui_services/write').keyboard,
 module.exports.scroll                                  = require('./services/ui_services/scroll').scroll,
 module.exports.getText                                 = require('./services/ui_services/get-text').getText,
 module.exports.switchToWindow                          = require('./services/ui_services/switch-window').switchToWindow,
+
+// UI Components (PrimeNG, ngx-toastr, Monaco, daterangepicker)
+module.exports.primeng                                 = require('./services/ui_services/components').primeng,
+module.exports.toastr                                  = require('./services/ui_services/components').toastr,
+module.exports.monaco                                  = require('./services/ui_services/components').monaco,
+module.exports.daterangepicker                         = require('./services/ui_services/components').daterangepicker,
+module.exports.componentLocators                       = require('./services/ui_services/components').componentLocators,
 
 
 
@@ -62,6 +72,7 @@ module.exports.importParameter                         = require('./services/cor
 module.exports.exportParameter                         = require('./services/core').exportParameter
 module.exports.overrideRepo                            = require('./services/core').overrideRepo,
 module.exports.getDownloadFiles                        = require('./services/core').getDownloadFiles,
+module.exports.readXlsx                                = require('./services/files').readXlsx,
 module.exports.myQuery                                 = require('./services/db').myQuery
 module.exports.pgQuery                                 = require('./services/db').pgQuery
 module.exports.api                                     = require('./services/request')

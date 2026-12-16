@@ -14,7 +14,32 @@ module.exports = {};
 
 
 
+/**
+ * Elemente tıklar.
+ *
+ * @param {string} search - Locator (varsayılan xpath)
+ * @param {Object} [opt]
+ * @param {number} [opt.timeout=senteConfig.uiClassTimeout] - Saniye
+ * @param {string} [opt.type='xpath']
+ * @param {boolean} [opt.isStepLogActive=true]
+ * @param {number} [opt.retryIfStale=0] - Element tıklama anında yeniden çizilirse (StaleElementReferenceError)
+ *                                        1 sn bekleyip en fazla bu kadar tekrar dener. Ör. menüler yeniden çizilirken.
+ * @returns {Promise<WebElement>}
+ */
 let click = async (search, opt = {}) => {
+
+    // StaleElementReferenceError'da tekrar dene
+    if (opt.retryIfStale > 0) {
+        const attempts = opt.retryIfStale;
+        for (let i = 0; ; i++) {
+            try { return await click(search, { ...opt, retryIfStale: 0 }); }
+            catch (e) {
+                if (!/stale/i.test(e?.message || JSON.stringify(e)) || i >= attempts) throw e;
+                log(`Element yeniden çizildi, tekrar tıklanıyor (${i + 1}/${attempts})`);
+                await wait_(1);
+            }
+        }
+    }
 
     // set default
     if(!opt.timeout) opt.timeout = senteConfig.uiClassTimeout;
@@ -419,8 +444,56 @@ doubleClick.tagName = async (search, opt = {}) => {
 
 
 
+/**
+ * Fareyi elementin üzerine getirir (hover). Fareyle üzerine gelince açılan menüler/ipuçları için.
+ * Element önce görünür alana kaydırılır. Fare zaten elementin üzerindeyse hover olayı tekrar tetiklenmediği için
+ * fare önce sayfanın sol üst köşesine çekilir.
+ *
+ * @param {string} search - Locator (varsayılan xpath)
+ * @param {Object} [opt]
+ * @param {number} [opt.timeout=senteConfig.uiClassTimeout] - Saniye
+ * @param {string} [opt.type='xpath']
+ * @param {boolean} [opt.isStepLogActive=true]
+ * @returns {Promise<WebElement>}
+ */
+let hover = async (search, opt = {}) => {
+
+    if(!opt.timeout) opt.timeout = senteConfig.uiClassTimeout;
+    if(!opt.type) opt.type = 'xpath'
+    if (opt.isStepLogActive === undefined) opt.isStepLogActive = true;
+
+    opt.search = search
+
+    try {
+
+        log.uiCommand('HOVER', opt.search)
+
+        const element = await locator(opt);
+        await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' });", element);
+        await wait_(0.5);
+        await driver.actions().move({ origin: 'viewport', x: 5, y: 5 }).perform();
+        await wait_(0.5);
+        await driver.actions().move({ origin: element }).perform();
+        await wait_(0.5);
+
+        if(opt.isStepLogActive === true) global.steps.push({description: colors.cyan.bold(`[HOVER]${figures.play} `) + opt.search, status: 'Passed'})
+        return element;
+
+    }
+    catch (e) {
+        core.takeScreenshot('[Failed] HOVER: ' + opt.search).catch(e =>  log.warn(e,'takeScreenshot'))
+        log.error(e,`HOVER [${opt.search}]`);
+        if(opt.isStepLogActive === true) global.steps.push({description: colors.cyan.bold(`[HOVER]${figures.play} `) + opt.search , status: 'Failed'})
+        throw e;
+    }
+
+}
+
+
+
 module.exports.click = click;
 module.exports.rightClick = rightClick;
 module.exports.doubleClick = doubleClick;
+module.exports.hover = hover;
 
 

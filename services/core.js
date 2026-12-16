@@ -10,7 +10,26 @@ const moment = require('moment');
 
 
 
-core.translate =  (code) => {
+/**
+ * Dil dosyasındaki (languages/<dil>.js) anahtarın config.current_language dilindeki metnini döner.
+ * params verilirse metindeki <ad> biçimindeki yer tutucular değerleriyle değiştirilir.
+ *
+ * Örnek: translate('VALIDATION.ITEM_MORE_THAN_CHARS', { field: 'Username', count: 4 })
+ *        "'<field>' should be more than '<count>' characters." → "'Username' should be more than '4' characters."
+ *
+ * @param {string} code - Anahtar (ör. 'BUTTON.SAVE')
+ * @param {Object} [params] - Yer tutucu adı → değer
+ * @returns {string} Anahtar bulunamazsa anahtarın kendisi döner
+ */
+core.translate = (code, params) => {
+    const text = translateKey(code);
+    if (!params || typeof text !== 'string') return text;
+    let result = text;
+    for (const [name, value] of Object.entries(params)) result = result.split(`<${name}>`).join(String(value));
+    return result;
+};
+
+let translateKey =  (code) => {
     
     try {
         
@@ -48,7 +67,7 @@ core.translate =  (code) => {
 
     catch (e) {
 
-        core.log.error('[Translate Service] ' + e)
+        log.error('[Translate Service] ' + e)
         return code
     }
     
@@ -370,8 +389,21 @@ core.exportParameter = async(key,value, options = {isPermanent : false}) => {
 core.isObject = (variable) => {
     return variable && typeof variable === 'object' && !Array.isArray(variable);
 };
-core.getDownloadFiles = async() => {
-    
+/**
+ * İndirme dizinindeki (config.download_directory) dosyaları listeler; en son değişen en başta.
+ *
+ * opt.name verilirse o dosyanın inmesini bekler ve sadece o dosyayı döner: dosya var, boş değil ve tarayıcının
+ * geçici indirme dosyası (.part / .crdownload) kalmamış olmalı. Süre dolarsa hata fırlatır.
+ *
+ * @param {Object} [opt]
+ * @param {string|RegExp} [opt.name] - Beklenen dosya adı (ör. 'users.xlsx') ya da adı bilinmiyorsa desen (ör. /\.xlsx$/)
+ * @param {number} [opt.timeout=30] - opt.name ile beklenecek süre (saniye)
+ * @returns {Promise<Object[]|Object>} { name, extension, fullPath, modifiedDate, size }; opt.name verildiyse tek nesne
+ */
+core.getDownloadFiles = async(opt = {}) => {
+
+    if (opt.name) return waitForDownloadedFile(opt.name, opt.timeout || 30);
+
     try {
 
         let directory = config.download_directory;
@@ -390,17 +422,7 @@ core.getDownloadFiles = async() => {
         log.info(`Found ${files.length} files in directory: ${directory}`);
         }
 
-        return files.map(file => {
-        const filePath = path.join(directory, file);
-        const stats = statSync(filePath);
-            return {
-                name: file,
-                extension: path.extname(file),
-                fullPath: filePath,
-                modifiedDate: moment(stats.mtime).format('YYYY-MM-DD HH:mm:ss'), // Format the date
-                size: `${stats.size} bytes` // Specify the unit for size
-            };
-        }).sort((a, b) => b.modifiedDate - a.modifiedDate);
+        return files.map(file => fileInfo(directory, file)).sort((a, b) => b.mtime - a.mtime).map(({ mtime, ...f }) => f);
 
     }
     catch (e) {
@@ -409,6 +431,44 @@ core.getDownloadFiles = async() => {
     }
 
 }
+
+let fileInfo = (directory, file) => {
+    const filePath = path.join(directory, file);
+    const stats = statSync(filePath);
+    return {
+        name: file,
+        extension: path.extname(file),
+        fullPath: filePath,
+        modifiedDate: moment(stats.mtime).format('YYYY-MM-DD HH:mm:ss'), // Format the date
+        size: `${stats.size} bytes`, // Specify the unit for size
+        mtime: stats.mtimeMs,
+    };
+};
+
+let waitForDownloadedFile = async (name, timeout) => {
+
+    const directory = config.download_directory;
+    if (!directory) throw new Error('[getDownloadFiles] config.download_directory tanımlı değil. config.download_path ayarlanmalı.');
+
+    const isTemp = (file) => /\.(part|crdownload)$/.test(file);
+    for (let i = 0; i < timeout * 2; i++) {
+        const files = existsSync(directory) ? readdirSync(directory) : [];
+        const file = name instanceof RegExp ? files.find(f => !isTemp(f) && name.test(f)) : (files.includes(name) ? name : null);
+        if (file) {
+            const filePath = path.join(directory, file);
+            const downloading = files.some(f => isTemp(f) && f.startsWith(file));
+            if (!downloading && statSync(filePath).size > 0) {
+                const { mtime, ...info } = fileInfo(directory, file);
+                log(`Dosya indirildi: ${filePath} (${info.size})`);
+                return info;
+            }
+        }
+        await new Promise(r => setTimeout(r, 500));
+    }
+
+    const found = existsSync(directory) ? readdirSync(directory) : [];
+    throw new Error(`[getDownloadFiles] "${name}" ${timeout} sn içinde inmedi. İndirme dizini: ${directory}, içindekiler: ${JSON.stringify(found)}`);
+};
 
 
 

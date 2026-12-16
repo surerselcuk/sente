@@ -379,6 +379,66 @@ notSee.tagName = async (search, opt = {}) => {
 
 
 
+/**
+ * Element DOM'da var ve görünür ise true döner. Beklemez, hata fırlatmaz.
+ * Element yoksa ya da kontrol sırasında DOM'dan kalktıysa (stale) false döner.
+ *
+ * @param {string} search - Locator (varsayılan xpath)
+ * @param {Object} [opt]
+ * @param {string} [opt.type='xpath'] - xpath | className | css | id | name | linkText | partialLinkText | tagName
+ * @returns {Promise<boolean>}
+ */
+let isVisible = async (search, opt = {}) => {
+
+    if(!opt.type) opt.type = 'xpath'
+    const by = opt.type === 'text' ? By.xpath(`//*[text()='${search}']`)
+             : opt.type === 'partialText' ? By.xpath(`//*[contains(text(),'${search}')]`)
+             : By[opt.type](search);
+
+    const elements = await driver.findElements(by);
+    if (elements.length === 0) return false;
+    try { return await elements[0].isDisplayed(); } catch (e) { return false; }
+
+}
+
+
+/**
+ * Element görünmez olana (DOM'dan kalkana ya da gizlenene) kadar bekler. Süre dolarsa hata fırlatır.
+ * notSee'den farkı: notSee element DOM'da varsa hemen hata verir; waitUntilHidden kaybolmasını bekler
+ * ve DOM'da kalıp gizlenen elementi de kaybolmuş sayar.
+ *
+ * @param {string} search - Locator (varsayılan xpath)
+ * @param {Object} [opt]
+ * @param {number} [opt.timeout=senteConfig.uiClassTimeout] - Saniye
+ * @param {string} [opt.type='xpath']
+ * @param {boolean} [opt.isStepLogActive=true]
+ * @returns {Promise<true>}
+ */
+let waitUntilHidden = async (search, opt = {}) => {
+
+    if(!opt.timeout) opt.timeout = senteConfig.uiClassTimeout;
+    if(!opt.type) opt.type = 'xpath'
+    if (opt.isStepLogActive === undefined) opt.isStepLogActive = true;
+
+    log.uiCommand('WAIT UNTIL HIDDEN', search)
+
+    for (let i = 0; i < opt.timeout * 2 && await isVisible(search, opt); i++) await wait_(0.5);
+
+    if (await isVisible(search, opt)) {
+        core.takeScreenshot('[Failed] WAIT UNTIL HIDDEN: ' + search).catch(e =>  log.warn(e,'takeScreenshot'))
+        if(opt.isStepLogActive === true) global.steps.push({description: colors.cyan.bold(`[WAIT UNTIL HIDDEN]${figures.play} `) + search, status: 'Failed'})
+        throw new Error(`[WAIT UNTIL HIDDEN] Element ${opt.timeout} sn içinde kaybolmadı [${search}]`);
+    }
+
+    if(opt.isStepLogActive === true) global.steps.push({description: colors.cyan.bold(`[WAIT UNTIL HIDDEN]${figures.play} `) + search, status: 'Passed'})
+    return true;
+
+}
+
+
+
 module.exports.see = see;
 module.exports.notSee = notSee;
 module.exports.locator = locator;
+module.exports.isVisible = isVisible;
+module.exports.waitUntilHidden = waitUntilHidden;
