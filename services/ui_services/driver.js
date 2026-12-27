@@ -3,8 +3,8 @@ module.exports = {};
 const axios = require('axios');
 const _http = require('selenium-webdriver/http');
 const {log,wait_,wait} = require('../logger');
-const jimp = require('jimp');
-const { existsSync, mkdirSync, chmodSync, readdirSync, statSync, rmdirSync} = require('fs');
+const {addCaption} = require('./screenshot-caption');
+const { existsSync, mkdirSync, chmodSync, readdirSync, statSync, rmdirSync, writeFileSync} = require('fs');
 const logger = require('../logger');
 const path = require('path');
 const Promise = require('bluebird');
@@ -500,58 +500,21 @@ let takeScreenshot = (text='') => {
                 let imgFileName =  formatFilePath + '_' + Date.now()+'.png';
                 let imgFile=path.join(config.screenshot_directory,imgFileName)
 
-                // set sente logo location
-                let logoFile = path.join(senteConfig.project_path,'assets','img','s.png')
-
-
                 // take screenshot
-                await driver.takeScreenshot()
-                        .then(function(data) {
-                            
-                            let scrShot = Buffer.from(data, 'base64');
+                let screenshot = Buffer.from(await driver.takeScreenshot(), 'base64');
 
-                            jimp.read(logoFile)
-                                .then(logo => {
-                                    jimp.read(scrShot)
-                                        .then(image => {
-                                            loadedImage = image;
-                                            return jimp.loadFont(jimp.FONT_SANS_32_WHITE); // Beyaz yazı fontu
-                                        })
-                                        .then(font => {
-                                            // Metnin genişlik ve yüksekliğini hesapla
-                                            const textWidth = jimp.measureText(font, text);
-                                            const textHeight = jimp.measureTextHeight(font, text, textWidth);
-                                            const textX = 10;
-                                            const textY = loadedImage.bitmap.height - 50;
-                            
-                                            // Siyah arka plan oluştur ve metnin altına ekle
-                                            const background = new jimp(textWidth + 20, textHeight + 10, 0x000000FF);
-                                            loadedImage.blit(background, textX - 5, textY - 5);
-                            
-                                            // Logo ve metni ekleyerek resmi güncelle
-                                            loadedImage
-                                                .blit(logo, loadedImage.bitmap.width - 200, loadedImage.bitmap.height - 120)
-                                                .print(font, textX, textY, text)
-                                                .resize(1400, jimp.AUTO)
-                                                .write(imgFile);
-                            
-                                            if (config.run_on_sente_cloud) {
-                                                console.log(`<senteScreenshot>${imgFile}</senteScreenshot>`);
-                                            }
-                                            resolve();
-                                        })
-                                        .catch(err => reject(err));
-                                })
-                                .catch(err => reject(err));
-                            
+                try {
+                    let image = await addCaption(screenshot, text, config.file_path);
+                    await image.writeAsync(imgFile);
+                }
+                catch (e) {
+                    // Bilgi çubuğu eklenemezse görüntü yine de kaybolmaz
+                    log.warn(e,'takeScreenshot => addCaption');
+                    writeFileSync(imgFile, screenshot);
+                }
 
-
-
-                        })
-
-
-
-
+                if (config.run_on_sente_cloud) console.log(`<senteScreenshot>${imgFile}</senteScreenshot>`);
+                resolve();
 
             }
             else resolve(true);
